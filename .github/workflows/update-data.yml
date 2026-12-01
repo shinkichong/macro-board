@@ -1,31 +1,10 @@
 name: 매크로 데이터 갱신
 
 on:
-  schedule:
-    # cron 은 UTC 기준입니다. KST = UTC+9.
-    # 정시(0분)는 GitHub 전체에서 스케줄이 몰려 지연되기 쉽다고 공식 문서에
-    # 명시돼 있어(https://docs.github.com/actions/using-workflows/events-that-trigger-workflows#schedule),
-    # 분 단위를 정시에서 벗어나게 잡는다. 시각은 근사치로만 이해하면 된다.
-    #
-    # 미국 데이터: KST 약 06:17 + 07:23 (1시간 뒤 재시도 — FRED 가 그 순간 응답 없으면
-    # 다음 시각에 다시 시도), 화~토요일에만 (월요일은 건너뜀 — 전날이 일요일이라
-    # 새 데이터가 없음). UTC 로는 전날 21:17 / 22:23 이라, 트리거는 월~금
-    # 21:17 / 22:23 UTC → 화~토 06:17 / 07:23 KST 에 찍힌다.
-    - cron: "17 21 * * 1-5"
-    - cron: "23 22 * * 1-5"
-    # 국내 데이터: 평일 KST 약 14:14 = UTC 05:14
-    # (22:43 재시도는 아래 13:13 앞당긴 실행이 저녁 수집을 맡게 되어 2026-11 제거)
-    # (2026-11 에 21:14 → 14:14 로 앞당김 — 스케줄 지연을 감안해 저녁 무렵 도착을 노림)
-    - cron: "14 5 * * 1-5"
-    # 국내 추가 수집: 화~토 KST 약 10:07 = UTC 01:07 (같은 날짜).
-    # KRX 오픈API(VKOSPI·옵션 PCR·국채선물)는 당일 값을 다음 날 오전(관측상 09:30 전후)에야
-    # 내주는데, 저녁 실행은 GitHub 지연으로 새벽에 돌아 그 전에 끝난다 — 아침에 한 번 더 받는다.
-    - cron: "7 1 * * 2-6"
-    #
-    # 2026-12: 정시 실행은 외부 스케줄러(cron-job.org)가 workflow_dispatch API 를 호출해
-    # 맡는다 (수동 실행은 GitHub 스케줄 대기열을 거치지 않아 즉시 시작됨).
-    # 위 cron 들은 외부 호출이 빠졌을 때를 위한 백업으로만 남긴다. 지연 보정용으로 걸어두던
-    # 앞당긴 실행(미국 UTC 15:23 / 국내 UTC 04:13)은 더 이상 필요 없어 제거했다.
+  # 정시 실행은 외부 스케줄러(cron-job.org)가 workflow_dispatch API 를 호출해 맡는다
+  # (KST 미국 화~토 07:07 / 국내 화~토 10:10 · 월~금 16:10, 각 group 입력값 지정).
+  # GitHub schedule 은 2026-10~11 관측상 3~11시간씩 밀리거나 건너뛰어 2026-12 에 모두 제거했다.
+  # 수동 실행은 스케줄 대기열을 거치지 않아 즉시 시작된다.
   workflow_dispatch:          # Actions 탭 수동 실행, 대시보드 "업데이트" 버튼, cron-job.org 정시 호출
     inputs:
       group:
@@ -67,23 +46,16 @@ jobs:
       # 한 소스가 죽어도 나머지는 갱신된다. 실패분은 직전 값을 물려받고
       # 화면에 "갱신 실패" 배지가 붙으므로, 여기서 잡을 이유가 없다.
       #
-      # 스케줄 트리거는 미국/국내를 분리해서 갱신한다 (--group).
-      # 수동 실행(workflow_dispatch)은 group 입력값을 따른다 — 대시보드의
-      # "업데이트" 버튼이 이 입력값을 채워 API 로 호출한다. push 트리거는 전체.
+      # 수동 실행(workflow_dispatch)은 group 입력값을 따른다 — cron-job.org 정시 호출과
+      # 대시보드 "업데이트" 버튼이 이 입력값을 채워 API 로 호출한다. push 트리거는 전체.
       - name: 데이터 수집
         run: |
           GROUP="${{ github.event.inputs.group }}"
-          case "${{ github.event.schedule }}" in
-            "17 21 * * 1-5"|"23 22 * * 1-5") python scripts/fetch_data.py --group "미국 시장" ;;
-            "14 5 * * 1-5"|"7 1 * * 2-6") python scripts/fetch_data.py --group "국내 시장" ;;
-            *)
-              if [ -n "$GROUP" ] && [ "$GROUP" != "전체" ]; then
-                python scripts/fetch_data.py --group "$GROUP"
-              else
-                python scripts/fetch_data.py
-              fi
-              ;;
-          esac
+          if [ -n "$GROUP" ] && [ "$GROUP" != "전체" ]; then
+            python scripts/fetch_data.py --group "$GROUP"
+          else
+            python scripts/fetch_data.py
+          fi
         env:
           # VKOSPI·코스피 공식 오픈API 용. 없어도 돌아가며, 그때는 정보데이터시스템/Yahoo로 떨어집니다.
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
