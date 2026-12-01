@@ -34,7 +34,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      # 이벤트 시점의 커밋(github.sha)이 아니라 실행 시작 시점의 브랜치 최신 커밋을 받는다.
+      # 대기열에서 기다린 실행이 낡은 커밋으로 시작하면, 그 사이 다른 실행이 갱신한 그룹
+      # 값까지 옛 값으로 되돌려버린다(2026-12-01 국내 실행이 미국 11/30 값을 11/27 로 덮은 사고).
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-python@v5
         with:
