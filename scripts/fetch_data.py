@@ -327,10 +327,26 @@ def index_series(cfg: dict, prev_data: list[list] | None = None) -> list[list]:
         return stooq(cfg["stooq"])
 
 
+_DBNOMICS_DOWN = False
+
+
 def dbnomics(series_id: str) -> list[list]:
+    """DBnomics. 2026-11~12 관측상 응답 없이 접속만 붙잡고 있는 경우가 잦아,
+    기본 45초 × 3회로 두면 호출 하나에 2분 넘게 묶였다(미국 수집 16분의 주원인).
+    짧게 한 번만 시도하고, 타임아웃·연결 실패가 한 번 나면 이번 실행의 나머지
+    DBnomics 호출은 곧장 실패시킨다 (FRED 의 _FRED_DOWN 과 같은 방식)."""
+    global _DBNOMICS_DOWN
+    if _DBNOMICS_DOWN:
+        raise RuntimeError(f"DBnomics {series_id}: 이번 실행에서 이미 응답 없음 — 건너뜀")
     url = ("https://api.db.nomics.world/v22/series"
            f"?observations=1&series_ids={series_id}")
-    docs = get(url).json().get("series", {}).get("docs", [])
+    try:
+        r = get(url, timeout=15, retries=1)
+    except requests.RequestException:
+        _DBNOMICS_DOWN = True
+        print("    DBnomics 응답 없음 → 이번 실행의 나머지 DBnomics 호출은 건너뜀", flush=True)
+        raise
+    docs = r.json().get("series", {}).get("docs", [])
     if not docs:
         raise RuntimeError(f"DBnomics {series_id}: 시리즈 없음")
     d = docs[0]
@@ -346,9 +362,11 @@ def dbnomics(series_id: str) -> list[list]:
 
 def dbnomics_search(query: str, limit: int = 8) -> list[str]:
     """--check 모드에서 대체 시리즈 후보를 제안하기 위한 검색."""
+    if _DBNOMICS_DOWN:
+        return []
     try:
         url = f"https://api.db.nomics.world/v22/search?q={requests.utils.quote(query)}&limit={limit}"
-        docs = get(url).json().get("results", {}).get("docs", [])
+        docs = get(url, timeout=15, retries=1).json().get("results", {}).get("docs", [])
         return [f"{d.get('provider_code')}/{d.get('dataset_code')}" for d in docs]
     except Exception:
         return []
@@ -388,6 +406,21 @@ def oecd_cli() -> list[list]:
     raise RuntimeError("OECD CLI 후보 URL 전부 실패. "
                        "data-explorer.oecd.org 에서 'Copy API link' 로 받은 URL 을 "
                        f"sources.OECD_CLI_CANDIDATES 맨 앞에 넣어주세요. ({errors[:1]})")
+
+
+def ecb_series(flow: str, key: str) -> list[list]:
+    """ECB 공식 데이터 API (data-api.ecb.europa.eu). DBnomics 의 ECB 미러가
+    응답하지 않아 유로존 M2 를 원 출처에서 직접 받는다 (2026-12)."""
+    url = (f"https://data-api.ecb.europa.eu/service/data/{flow}/{key}"
+           f"?format=csvdata&startPeriod={START_MONTHLY[:7]}")
+    out = []
+    for r in csv.DictReader(io.StringIO(get(url, timeout=30, retries=2).text)):
+        period, val = r.get("TIME_PERIOD"), r.get("OBS_VALUE")
+        if period and val not in (None, "", "NaN"):
+            out.append([normalize_period(period), float(val)])
+    if not out:
+        raise RuntimeError(f"ECB {flow}/{key}: 값이 비어 있음")
+    return sorted(out)
 
 
 def oecd_monagg(area: str, measure: str, unit: str, adjustment: str = "N") -> list[list]:
@@ -2357,6 +2390,9 @@ def global_m2() -> tuple[list[list], dict]:
         if cfg.get("fred"):
             raw = fred(cfg["fred"], START_MONTHLY)
             resolved[code] = f"FRED/{cfg['fred']}"
+        elif cfg.get("ecb"):
+            raw = ecb_series(*cfg["ecb"])
+            resolved[code] = f"ECB/{'/'.join(cfg['ecb'])}"
         elif cfg.get("oecd_monagg"):
             m = cfg["oecd_monagg"]
             raw = oecd_monagg(**m)
