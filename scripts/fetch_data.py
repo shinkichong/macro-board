@@ -217,11 +217,25 @@ def _fred_fallback(series_id: str, start: str) -> list[list]:
     return _fred_api(series_id, start, key)
 
 
+_FRED_API_DOWN = False
+
+
 def _fred_api(series_id: str, start: str, key: str) -> list[list]:
+    """FRED 공식 API. 이 호스트까지 응답이 없으면 계열마다 오래 기다리다 작업 시간
+    제한(25분)에 걸릴 수 있어, 짧게 시도하고 한 번 무응답이면 이번 실행에서는 건너뛴다."""
+    global _FRED_API_DOWN
+    if _FRED_API_DOWN:
+        raise RuntimeError(f"FRED 공식 API {series_id}: 이번 실행에서 이미 응답 없음 — 건너뜀")
     print(f"    {series_id} → FRED 공식 API", flush=True)
-    j = get("https://api.stlouisfed.org/fred/series/observations",
-            params={"series_id": series_id, "api_key": key, "file_type": "json",
-                    "observation_start": start}).json()
+    try:
+        r = get("https://api.stlouisfed.org/fred/series/observations",
+                params={"series_id": series_id, "api_key": key, "file_type": "json",
+                        "observation_start": start}, timeout=20, retries=2)
+    except requests.RequestException:
+        _FRED_API_DOWN = True
+        print("    FRED 공식 API 응답 없음 → 이번 실행의 나머지 공식 API 호출은 건너뜀", flush=True)
+        raise
+    j = r.json()
     return [[o["date"], float(o["value"])] for o in j.get("observations", [])
             if o.get("value") not in (".", "", None)]
 
