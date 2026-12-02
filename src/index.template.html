@@ -196,6 +196,12 @@ dialog.dip-dlg::backdrop{background:rgba(10,18,24,.45)}
 .dip-dlg .bands caption{caption-side:top; text-align:left; font-size:12.5px; font-weight:500; padding:0 0 4px}
 .dip-dlg .bands caption span{color:var(--ink-3); font-weight:400}
 .dip-dlg .met{color:var(--good); font-weight:600}
+/* 차트 확대 보기: 카드의 차트를 누르면 같은 SVG 를 큰 창에 다시 그린다 */
+.chart.zoomable{cursor:zoom-in}
+dialog.dip-dlg.chart-dlg{width:min(1100px, calc(100vw - 32px))}
+.chart-dlg .dlg-head small{display:block; font-size:12px; font-weight:400; color:var(--ink-3); margin-top:2px}
+.chart-dlg .dlg-body{padding:12px 16px 16px}
+.chart-dlg .dlg-body svg{display:block; width:100%; height:auto; max-height:calc(100vh - 150px); margin:0 auto}
 .dip-item, .dip-strip > *{min-width:0}
 .dip-dlg .dlg-body{overflow-x:auto}
 @media (max-width:560px){
@@ -748,6 +754,16 @@ function card(key, s){
   });
   if(!isDual && s.kind !== "multi") bindHover(el.querySelector(".chart"), pts, c, s);
 
+  // 차트를 누르면 확대 창. 카드 전체 클릭(출처 페이지 열기)으로 번지지 않게 막는다.
+  const chartBox = el.querySelector(".chart");
+  chartBox.classList.add("zoomable");
+  chartBox.title = "클릭하면 크게 보기";
+  chartBox.addEventListener("click", e => {
+    e.stopPropagation();
+    tip.dataset.on = "0";
+    openChartZoom(s.name, s.stale ? `${shownDate} · 갱신 실패 · 직전 값` : shownDate, c.markup);
+  });
+
   if(s.card_url){
     el.classList.add("clickable");
     el.tabIndex = 0;
@@ -762,6 +778,27 @@ function card(key, s){
     });
   }
   return el;
+}
+
+function openChartZoom(title, sub, markup){
+  let dlg = document.getElementById("chartDialog");
+  if(!dlg){
+    dlg = document.createElement("dialog");
+    dlg.id = "chartDialog";
+    dlg.className = "dip-dlg chart-dlg";
+    dlg.addEventListener("click", e => { if(e.target === dlg) dlg.close(); });   // 바깥(배경) 클릭 시 닫기
+    document.body.appendChild(dlg);
+  }
+  // 카드 SVG 와 clipPath id 가 겹치지 않도록 확대본의 id 에 접미사를 붙인다.
+  const big = markup.replace(/id="([^"]+)"/g, 'id="$1-z"').replace(/url\(#([^)]+)\)/g, "url(#$1-z)");
+  dlg.innerHTML = `
+    <div class="dlg-head">
+      <h2>${title}<small>${sub}</small></h2>
+      <button type="button" class="dlg-close" aria-label="닫기">×</button>
+    </div>
+    <div class="dlg-body">${big}</div>`;
+  dlg.querySelector(".dlg-close").onclick = () => dlg.close();
+  dlg.showModal();
 }
 
 function bindHover(box, pts, c, s){
