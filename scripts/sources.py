@@ -122,10 +122,9 @@ M2_COMPONENTS = {
     ),
     "EA": dict(
         label="유로존",
-        series_ids=[
-            "ECB/BSI/M.U2.Y.V.M20.X.1.U2.2300.Z01.E",
-            "ECB/BSI/M.U2.Y.V.M30.X.1.U2.2300.Z01.E",   # M3 (M2 없을 때 대체)
-        ],
+        # ECB 공식 API 에서 직접 받는다. DBnomics 의 ECB 미러(ECB/BSI/...)가 2026-11 무렵부터
+        # 응답하지 않아 이 카드가 2026-09 에 멈춰 있었다 (2026-12 교체).
+        ecb=("BSI", "M.U2.Y.V.M20.X.1.U2.2300.Z01.E"),   # M2, 백만 유로
         scale=1e6,                # 백만 유로
         fx="DEXUSEU",             # USD per EUR  → 곱하기
         fx_mode="multiply",
