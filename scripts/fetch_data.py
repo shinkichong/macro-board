@@ -185,7 +185,17 @@ _FRED_DOWN = False
 
 def _fred_fallback(series_id: str, start: str) -> list[list]:
     """FRED 대체 소스 (sources.FRED_FALLBACKS). 없으면 FRED 공식 API(키 필요)."""
+    # FRED 공식 API(api.stlouisfed.org)는 fredgraph.csv 와 호스트가 달라, 클라우드 IP 에서
+    # fredgraph 가 응답 없을 때도 대개 응답한다. 키가 있으면 같은 계열을 그대로 주는
+    # 이쪽을 먼저 쓰고, 실패하면 무료 대체 소스로 넘어간다. (2026-12: 무료 대체 소스였던
+    # DBnomics·재무부 CSV 가 둘 다 막혀 실질 정책금리·장단기 금리차가 멈췄던 일이 계기)
+    key = os.environ.get("FRED_API_KEY")
     cfg = S.FRED_FALLBACKS.get(series_id)
+    if key and cfg:
+        try:
+            return _fred_api(series_id, start, key)
+        except Exception as e:
+            print(f"    {series_id} FRED 공식 API 실패({str(e)[:80]}) → 무료 대체 소스", flush=True)
     if cfg:
         print(f"    {series_id} → {cfg['kind']} 대체 소스", flush=True)
         kind = cfg["kind"]
@@ -201,10 +211,13 @@ def _fred_fallback(series_id: str, start: str) -> list[list]:
             return _treasury_spread(cfg["long"], cfg["short"], start)
         raise RuntimeError(f"알 수 없는 FRED 대체 소스 종류: {kind}")
 
-    key = os.environ.get("FRED_API_KEY")
     if not key:
         raise RuntimeError(f"FRED {series_id}: 응답 없음, 무료 대체 소스 없음 "
                            "(FRED_API_KEY 를 설정하면 FRED 공식 API 로 재시도합니다)")
+    return _fred_api(series_id, start, key)
+
+
+def _fred_api(series_id: str, start: str, key: str) -> list[list]:
     print(f"    {series_id} → FRED 공식 API", flush=True)
     j = get("https://api.stlouisfed.org/fred/series/observations",
             params={"series_id": series_id, "api_key": key, "file_type": "json",
@@ -257,18 +270,33 @@ def _nyfed_target(side: str, start: str) -> list[list]:
 
 
 def _treasury_spread(long: str, short: str, start: str) -> list[list]:
-    """미 재무부 일별 명목 수익률곡선 CSV(연도별)에서 long - short 를 계산한다."""
+    """미 재무부 일별 명목(Par) 수익률곡선 CSV 에서 long - short 를 계산한다.
+
+    2026-11 재무부 사이트 개편으로 예전 주소(daily-treasury-rates.csv/{연도}/all?...)가
+    404 가 됐다. 지금은 정적 연도별 파일로 내려준다:
+      · 2024년 이후: daily-treasury-rate-archives/par-yield-curve-rates-{연도}.csv
+      · 1990~2023:  daily-treasury-rate-archives/par-yield-curve-rates-1990-2023.csv (한 파일)
+    """
+    base = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives"
+    y0, y1 = int(start[:4]), date.today().year
+    files = (["1990-2023"] if y0 <= 2023 else []) + [str(y) for y in range(max(y0, 2024), y1 + 1)]
     out = []
-    for y in range(int(start[:4]), date.today().year + 1):
-        url = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
-               f"daily-treasury-rates.csv/{y}/all?type=daily_treasury_yield_curve"
-               f"&field_tdr_date_value={y}&page&_format=csv")
-        for r in csv.DictReader(io.StringIO(get(url).text)):
-            try:
-                m, d, yy = r["Date"].split("/")
-                out.append([f"{yy}-{m}-{d}", round(float(r[long]) - float(r[short]), 2)])
-            except (KeyError, ValueError):
+    for name in files:
+        try:
+            text = get(f"{base}/par-yield-curve-rates-{name}.csv", timeout=30, retries=2).text
+        except Exception:
+            if name == str(y1):     # 새해 초엔 올해 파일이 아직 없을 수 있다
                 continue
+            raise
+        for r in csv.DictReader(io.StringIO(text)):
+            r = {(k or "").strip().lower(): v for k, v in r.items()}   # 1990-2023 파일은 머리글이 소문자
+            try:
+                m, d, yy = r["date"].split("/")
+                out.append([f"{yy}-{m}-{d}", round(float(r[long.lower()]) - float(r[short.lower()]), 2)])
+            except (KeyError, ValueError, TypeError, AttributeError):
+                continue
+    if not out:
+        raise RuntimeError(f"재무부 수익률곡선 CSV 에서 {long}-{short} 값을 찾지 못함")
     return [[d, v] for d, v in sorted(out) if d >= start]
 
 
