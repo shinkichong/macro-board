@@ -35,6 +35,7 @@ python -m http.server 8000             # http://localhost:8000
 3. (선택) **Settings ▸ Secrets and variables ▸ Actions** 에 `KRX_API_KEY` 추가 — VKOSPI·코스피 용
 3-1. (선택) 같은 곳에 `ECOS_API_KEY` 추가 — 한국 수출증가율 용 (아래 설명 참고)
 3-2. (선택) 같은 곳에 `FRED_API_KEY` 추가 — FRED 가 응답하지 않을 때 하이일드 스프레드 용
+3-3. (선택) 같은 곳에 `DATA_GO_KR_API_KEY` 추가 — 코스피·코스닥 신용융자 잔고 용 (공공데이터포털 "금융투자협회종합통계정보" 활용신청)
 4. **Actions** 탭에서 `매크로 데이터 갱신` 을 한 번 수동 실행
 
 이후 미국 시장은 화~토 KST 약 06:17 + 07:23(재시도), 국내 시장은 월~금 KST 약 14:14 + 화~토 10:07(전 거래일 KRX 값)
@@ -90,7 +91,7 @@ data/macro.json           수집된 시계열
 | VKOSPI | KRX 공식 오픈API + 정보데이터시스템 | 인증키 선택. 아래 설명 참고 |
 | Buy-the-Dip 점수 (코스피·코스닥) | KRX · VKOSPI · 금융투자협회 신용잔고 · 네이버 시총 순위 · Yahoo | 미국판과 같은 틀. VIX→VKOSPI, F&G→코스피 F&G 오실레이터 1년 순위, HY OAS→신용잔고 낙폭, 시장 폭은 시총 상위 200종목 |
 | Buy-the-Dip 점수 (SPY·QQQ) | Yahoo(SPY·QQQ·구성종목 spark) · CBOE VIX · CNN F&G · FRED HY OAS | `data/buy_the_dip_panic_score_v1.1.xlsx` 와 같은 규칙. 시장 폭은 S&P 500(위키백과)·Nasdaq-100(nasdaq.com) 구성종목으로 직접 계산 |
-| 코스피·코스닥 신용융자 잔고 | 금융투자협회 FreeSIS 신용공여 잔고추이 | 키 없음(화면 내부 엔드포인트). 첫 수집에 3년치 적재 후 마지막 날짜 7일 전부터 다시 받아 이어 붙임. 발표가 영업일 1~2일 늦음 |
+| 코스피·코스닥 신용융자 잔고 | 공공데이터포털 금융투자협회종합통계정보 → FreeSIS | `DATA_GO_KR_API_KEY` 필요. 실패하면 FreeSIS(화면 내부 엔드포인트, Actions 에서는 접속 불가)로 시도. 첫 수집에 3년치 적재 후 마지막 날짜 7일 전부터 다시 받아 이어 붙임. 발표가 영업일 1~2일 늦음 |
 | 한국 수출증가율 (YoY) | 관세청 통관 수출액 ECOS `901Y118` + 산업통상부 수출입동향 속보 | 아래 설명 참고 |
 
 FRED 는 API 키 없이 `fredgraph.csv` 로 받습니다. DBnomics·OECD 도 키가 필요 없습니다.

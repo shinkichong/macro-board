@@ -69,6 +69,8 @@ jobs:
           # FRED 가 응답하지 않을 때 하이일드 스프레드처럼 무료 대체 소스가 없는 계열용.
           # 없어도 돌아가며, 그때 그 계열은 직전 값 + "갱신 실패" 배지로 남습니다.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          # 코스피·코스닥 신용융자 잔고(공공데이터포털) 용. 없으면 FreeSIS 로 시도하지만 Actions 에서는 접속이 막혀 있습니다.
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
         continue-on-error: true
 
       - name: 페이지 빌드

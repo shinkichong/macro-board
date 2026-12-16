@@ -29,7 +29,7 @@ import time
 import traceback
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -106,6 +106,21 @@ def get(url: str, *, timeout: int = TIMEOUT, retries: int = 3, **kw) -> requests
             last = e
         time.sleep(1.5 * (attempt + 1))
     raise last
+
+
+_SECRET_ENV = ("KRX_API_KEY", "ECOS_API_KEY", "FRED_API_KEY", "DATA_GO_KR_API_KEY")
+
+
+def redact(text) -> str:
+    """오류 문구에서 API 키를 가린다. requests 예외에는 키가 든 URL 이 통째로 들어가는데,
+    오류 문구는 공개되는 macro.json 과 Actions 로그에 남는다."""
+    text = str(text)
+    for name in _SECRET_ENV:
+        key = (os.environ.get(name) or "").strip()
+        if key:
+            for form in {key, unquote(key), quote(key, safe=""), quote(unquote(key), safe="")}:
+                text = text.replace(form, "***")
+    return text
 
 
 def monthly_avg(pairs: list[list]) -> dict[str, float]:
@@ -1393,6 +1408,45 @@ def _kofia_credit_rows(start: str, end: str) -> list[dict]:
     return _KOFIA_CACHE[(start, end)]
 
 
+_DATA_GO_CREDIT_CACHE: dict[str, list[dict]] = {}
+
+
+def _data_go_credit_rows(start: str) -> list[dict]:
+    """공공데이터포털 신용공여잔고추이 (start=YYYYMMDD 부터 최신까지). 두 카드가 같은 응답을 쓴다."""
+    if start not in _DATA_GO_CREDIT_CACHE:
+        key = (os.environ.get("DATA_GO_KR_API_KEY") or "").strip()
+        if not key:
+            raise RuntimeError("DATA_GO_KR_API_KEY 가 필요합니다.")
+        r = get(S.DATA_GO_CREDIT_URL, timeout=20, retries=2,
+                params={"serviceKey": unquote(key), "resultType": "json",
+                        "numOfRows": 2000, "pageNo": 1, "beginBasDt": start})
+        try:
+            items = r.json()["response"]["body"]["items"]
+            rows = items["item"] if items else []
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError(f"공공데이터포털 신용잔고: 예상과 다른 응답 — {r.text[:150]}") from None
+        rows = [rows] if isinstance(rows, dict) else rows
+        if not rows:
+            raise RuntimeError("공공데이터포털 신용잔고: 응답이 비었습니다.")
+        _DATA_GO_CREDIT_CACHE[start] = rows
+    return _DATA_GO_CREDIT_CACHE[start]
+
+
+def _credit_points(market: str, start: date, end: date) -> tuple[str, list[tuple]]:
+    """(소스 이름, [(YYYYMMDD, 조원), ...]). 공식 API 우선, 실패하면 FreeSIS."""
+    try:
+        col = S.DATA_GO_CREDIT_COLS[market]
+        return "공공데이터포털", [(str(r.get("basDt", "")), float(r[col]) / 1e12)
+                           for r in _data_go_credit_rows(start.strftime("%Y%m%d"))
+                           if r.get(col) not in (None, "")]
+    except Exception as e:
+        print(f"    공공데이터포털 실패({redact(e)[:120]}) → FreeSIS 로 재시도", flush=True)
+    col = S.KOFIA_CREDIT_COLS[market]
+    return "FreeSIS", [(str(r.get("TMPV1", "")), float(r[col]) / 1_000_000)
+                       for r in _kofia_credit_rows(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"))
+                       if r.get(col) not in (None, "")]
+
+
 def kr_credit_balance(market: str, prev_data: list[list] | None = None,
                       trading_days: set[str] | None = None) -> list[list]:
     """신용거래융자 잔고(조원). 처음엔 1년치를 한 번에 적재하고, 이후에는
@@ -1413,19 +1467,17 @@ def kr_credit_balance(market: str, prev_data: list[list] | None = None,
         # 협회가 최근 며칠 값을 정정하는 경우를 대비해 마지막 날짜 7일 전부터 다시 받는다
         start = date.fromisoformat(max(have)) - timedelta(days=7)
 
-    col = S.KOFIA_CREDIT_COLS[market]
     got = 0
-    for row in _kofia_credit_rows(start.strftime("%Y%m%d"), today.strftime("%Y%m%d")):
-        raw, v = str(row.get("TMPV1", "")), row.get(col)
-        if len(raw) != 8 or v in (None, ""):
+    src_name, points = _credit_points(market, start, today)
+    for raw, v in points:
+        if len(raw) != 8:
             continue
-        d = f"{raw[:4]}-{raw[4:6]}-{raw[6:]}"
-        have[d] = round(float(v) / 1_000_000, 4)   # 백만원 → 조원
+        have[f"{raw[:4]}-{raw[4:6]}-{raw[6:]}"] = round(v, 4)
         got += 1
-    print(f"    FreeSIS 에서 {got}일치 확인", flush=True)
+    print(f"    {src_name} 에서 {got}일치 확인", flush=True)
 
     if not have:
-        raise RuntimeError("신용잔고: 금융투자협회 FreeSIS 응답이 비었습니다.")
+        raise RuntimeError("신용잔고: 응답이 비었습니다.")
     # 협회 발표가 영업일 1~2일 늦으므로 여유를 넉넉히 둔다
     _check_kr_staleness(have, trading_days, f"신용잔고({market})", buffer_days=4)
     return dedupe([[d, v] for d, v in have.items()])
@@ -2665,7 +2717,7 @@ def build_jobs(prev: dict, series: dict) -> dict:
                                       trading_days=_kr_trading_days(series, prev))),
         name="코스피 신용융자 잔고", unit="조원", decimals=2,
         threshold=None, below_is=None, freq="daily",
-        source="금융투자협회 FreeSIS (신용공여 잔고추이)", source_url=S.KOFIA_REF_URL,
+        source="금융위원회 공공데이터 (금융투자협회 신용공여 잔고)", source_url=S.DATA_GO_CREDIT_REF_URL,
         note="증권사가 개인 투자자에게 빌려준 주식 매수 자금(신용거래융자) 잔고. "
              "협회 발표가 영업일 기준 1~2일 늦습니다.")
     jobs["kosdaq_credit"] = dict(
@@ -2673,7 +2725,7 @@ def build_jobs(prev: dict, series: dict) -> dict:
                                       trading_days=_kr_trading_days(series, prev))),
         name="코스닥 신용융자 잔고", unit="조원", decimals=2,
         threshold=None, below_is=None, freq="daily",
-        source="금융투자협회 FreeSIS (신용공여 잔고추이)", source_url=S.KOFIA_REF_URL,
+        source="금융위원회 공공데이터 (금융투자협회 신용공여 잔고)", source_url=S.DATA_GO_CREDIT_REF_URL,
         note="증권사가 개인 투자자에게 빌려준 주식 매수 자금(신용거래융자) 잔고. "
              "협회 발표가 영업일 기준 1~2일 늦습니다.")
 
@@ -2684,7 +2736,7 @@ def build_jobs(prev: dict, series: dict) -> dict:
             name=f"{idx_name} 신용잔고 낙폭 · {idx_name}지수", unit="%", decimals=1,
             delta_unit="%p",
             threshold=None, below_is=None, freq="daily",
-            source="금융투자협회 FreeSIS · KRX / Yahoo Finance", source_url=S.KOFIA_REF_URL,
+            source="금융위원회 공공데이터 (금융투자협회) · KRX / Yahoo Finance", source_url=S.DATA_GO_CREDIT_REF_URL,
             kind="dual", price_label=f"{idx_name}지수", price_unit="", price_decimals=0,
             osc_legend="신용잔고 낙폭 (%)", price_legend=f"{idx_name}지수",
             osc_color="var(--ink)", osc_width=2.4, fixed_period_months=12, legend_bottom=True,
@@ -2875,10 +2927,11 @@ def run(only: set[str] | None, check_only: bool) -> int:
             print(f"    ✓ {len(result):,}건, 최신 {result[-1][0]} = {result[-1][1]}", flush=True)
 
         except Exception as e:
-            failures.append((key, str(e)))
-            print(f"    ✗ {e}", flush=True)
+            err = redact(e)
+            failures.append((key, err))
+            print(f"    ✗ {err}", flush=True)
             if key in prev:
-                series[key] = {**prev[key], "stale": True, "error": str(e)}
+                series[key] = {**prev[key], "stale": True, "error": err}
                 print("      → 직전 데이터 유지 (stale)", flush=True)
 
     print()

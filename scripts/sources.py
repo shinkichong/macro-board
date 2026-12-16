@@ -214,6 +214,14 @@ KOFIA_CREDIT_COLS = {"kospi": "TMPV3", "kosdaq": "TMPV4"}
 KOFIA_CREDIT_BACKFILL_DAYS = 365 * 3   # 채워둘 과거 구간 (모자라면 다음 실행에서 앞쪽을 보충)
 KOFIA_REF_URL = "https://freesis.kofia.or.kr/"
 
+# 위 FreeSIS 가 2026-11-27 부터 GitHub Actions 에서 접속되지 않아, 같은 통계를 주는 공식 API 를
+# 먼저 쓴다 (금융위원회_금융투자협회종합통계정보, 인증키 DATA_GO_KR_API_KEY 필요, 이용허락범위 제한 없음).
+# 단위는 원, 다음 영업일 13시 이후 갱신. FreeSIS 와 775일치가 반올림 오차(0.0001조) 안에서 모두 일치함을 확인했다 (2026-12-16).
+DATA_GO_CREDIT_URL = ("https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/"
+                      "getGrantingOfCreditBalanceInfo")
+DATA_GO_CREDIT_COLS = {"kospi": "crdTrFingScrs", "kosdaq": "crdTrFingKosdaq"}
+DATA_GO_CREDIT_REF_URL = "https://www.data.go.kr/data/15094809/openapi.do"
+
 VKOSPI_REF_URL = "https://kr.investing.com/indices/kospi-volatility"
 
 # DBnomics의 ISM 미러가 깨졌을 때 눈으로 최신값을 대조할 참고 링크.
