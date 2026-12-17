@@ -1417,7 +1417,7 @@ def _data_go_credit_rows(start: str) -> list[dict]:
         key = (os.environ.get("DATA_GO_KR_API_KEY") or "").strip()
         if not key:
             raise RuntimeError("DATA_GO_KR_API_KEY 가 필요합니다.")
-        r = get(S.DATA_GO_CREDIT_URL, timeout=20, retries=2,
+        r = get(S.DATA_GO_CREDIT_URL, timeout=20, retries=3,
                 params={"serviceKey": unquote(key), "resultType": "json",
                         "numOfRows": 2000, "pageNo": 1, "beginBasDt": start})
         try:
@@ -1440,10 +1440,16 @@ def _credit_points(market: str, start: date, end: date) -> tuple[str, list[tuple
                            for r in _data_go_credit_rows(start.strftime("%Y%m%d"))
                            if r.get(col) not in (None, "")]
     except Exception as e:
-        print(f"    공공데이터포털 실패({redact(e)[:120]}) → FreeSIS 로 재시도", flush=True)
+        first = redact(e)[:200]
+        print(f"    공공데이터포털 실패({first}) → FreeSIS 로 재시도", flush=True)
     col = S.KOFIA_CREDIT_COLS[market]
+    try:
+        rows = _kofia_credit_rows(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"))
+    except Exception as e:
+        # 먼저 시도한 공식 API 의 실패 이유가 묻히지 않도록 둘 다 남긴다
+        raise RuntimeError(f"공공데이터포털: {first} / FreeSIS: {redact(e)[:120]}") from None
     return "FreeSIS", [(str(r.get("TMPV1", "")), float(r[col]) / 1_000_000)
-                       for r in _kofia_credit_rows(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"))
+                       for r in rows
                        if r.get(col) not in (None, "")]
 
 
