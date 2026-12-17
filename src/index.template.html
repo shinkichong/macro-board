@@ -1140,6 +1140,16 @@ const LIVE_EVERY_MS = 60_000;
 
 const hhmm = iso => new Date(iso).toLocaleTimeString("ko-KR", {hour:"2-digit", minute:"2-digit", hour12:false});
 
+/* 전일 종가. Yahoo 는 가끔 하루 더 묵은 종가를 전일 종가로 준다(2026-12-16 S&P 500 에서 확인).
+   받은 값이 수집값의 더 오래된 종가와 같으면 묵은 값이므로 수집된 직전 종가를 쓴다.
+   그 밖에는 받은 값을 쓴다 — 수집이 하루 빠졌거나 장중에 수집된 날에는 받은 값이 맞다. */
+function prevClose(base, q){
+  const past = base.filter(p => p[0] < q.date), own = past[past.length - 1]?.[1];
+  if(q.prev == null) return own;
+  const same = v => Math.abs(v / q.prev - 1) < 5e-6;
+  return own != null && !same(own) && past.slice(-6, -1).some(p => same(p[1])) ? own : q.prev;
+}
+
 function applyLive(quotes){
   const series = STATE.data.series;
   const items = [];
@@ -1151,7 +1161,7 @@ function applyLive(quotes){
     if(q.date < last[0]){ delete s.live; s.data = base; continue; }   // 수집값이 더 최신이면 그대로 둔다
     s.data = q.date === last[0] ? [...base.slice(0, -1), [q.date, q.price]] : [...base, [q.date, q.price]];
     s.live = hhmm(q.time);
-    const prev = q.prev ?? base[base.length - (q.date === last[0] ? 2 : 1)]?.[1];
+    const prev = prevClose(base, q);
     const pct = prev ? (q.price / prev - 1) * 100 : null;
     const dir = pct > 0 ? "up" : pct < 0 ? "down" : "";
     items.push(`<span class="q">${label}<b>${fmt(q.price, s.decimals)}</b>${pct == null ? ""
