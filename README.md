@@ -93,6 +93,7 @@ data/macro.json           수집된 시계열
 | Buy-the-Dip 점수 (SPY·QQQ) | Yahoo(SPY·QQQ·구성종목 spark) · CBOE VIX · CNN F&G · FRED HY OAS | `data/buy_the_dip_panic_score_v1.1.xlsx` 와 같은 규칙. 시장 폭은 S&P 500(위키백과)·Nasdaq-100(nasdaq.com) 구성종목으로 직접 계산 |
 | 코스피·코스닥 신용융자 잔고 | 공공데이터포털 금융투자협회종합통계정보 → FreeSIS | `DATA_GO_KR_API_KEY` 필요. 실패하면 FreeSIS(화면 내부 엔드포인트, Actions 에서는 접속 불가)로 시도. 첫 수집에 3년치 적재 후 마지막 날짜 7일 전부터 다시 받아 이어 붙임. 발표가 영업일 1~2일 늦음 |
 | 한국 수출증가율 (YoY) | 관세청 통관 수출액 ECOS `901Y118` + 산업통상부 수출입동향 속보 | 아래 설명 참고 |
+| 한국 경기선행지수 · 코스피지수 | ECOS `901Y067` 선행지수순환변동치(`I16E`) + 코스피 | `ECOS_API_KEY` 필요. 최근 10년. 약 두 달 늦게 나옴. ECOS 가 실패하면 선행지수는 직전 값을 두고 코스피만 갱신하며 "갱신 실패"로 표시 |
 
 FRED 는 API 키 없이 `fredgraph.csv` 로 받습니다. DBnomics·OECD 도 키가 필요 없습니다.
 

@@ -1576,6 +1576,35 @@ def index_rsi(series: dict, prev: dict, index_key: str, label: str) -> tuple[lis
     return out, {"price_data": [[d, x] for d, x in rows if d >= out[0][0]], "summary_tag": [word]}
 
 
+def kr_leading_combo(series: dict, prev: dict) -> tuple[list[list], dict]:
+    """한국 경기선행지수 순환변동치(월별)와 코스피(일별)를 한 차트에 겹쳐 그린다.
+    ECOS 가 실패하면 선행지수는 직전 값을 두고 코스피만 갱신하되 '갱신 실패'로 표시한다."""
+    px = (series.get("kospi") or prev.get("kospi") or {}).get("data") or []
+    if not px:
+        raise RuntimeError("경기선행지수: 코스피 데이터가 없습니다")
+    extra = {}
+    try:
+        rows = _ecos_series(*S.KR_LEADING_ECOS, START_MONTHLY)
+    except Exception as e:
+        rows = (prev.get("kr_leading_combo") or {}).get("data") or []
+        if not rows:
+            raise
+        extra = {"stale": True, "error": redact(e)}
+        print(f"    ECOS 경기선행지수 실패({redact(e)[:120]}) — 직전 값 유지", flush=True)
+    rows = sorted(rows)
+    vals = [v for _, v in rows]
+    sign = lambda a, b: (b > a) - (b < a)
+    way, run = sign(vals[-2], vals[-1]), 0
+    while way and run < len(vals) - 1 and sign(vals[-2 - run], vals[-1 - run]) == way:
+        run += 1
+    trend = f"{run}개월 연속 {'상승' if way > 0 else '하락'}" if run > 1 else \
+            {1: "전월 대비 상승", -1: "전월 대비 하락", 0: "전월과 같음"}[way]
+    level = "기준 100 위" if vals[-1] > 100 else "기준 100 아래" if vals[-1] < 100 else "기준 100"
+    start = (date.fromisoformat(px[-1][0]) - timedelta(days=31 * (S.KR_LEADING_MONTHS + 3))).isoformat()
+    return rows, {"price_data": [[d, v] for d, v in px if d >= start], "price_last_date": px[-1][0],
+                  "summary_tag": [level, trend], **extra}
+
+
 def cta_position(series: dict, prev: dict, index_key: str, label: str) -> tuple[list[list], dict]:
     """CTA(추세추종 펀드) 포지션 추정치(-100 최대 숏 ~ +100 최대 롱).
 
@@ -2768,6 +2797,18 @@ def build_jobs(prev: dict, series: dict) -> dict:
             osc_legend="RSI (14)", price_legend=f"{idx_name}지수",
             osc_color="var(--ink)", osc_width=1.8, fixed_period_months=12,
             note="70 이상 과매수, 30 이하 과매도")
+
+    jobs["kr_leading_combo"] = dict(
+        fn=(lambda: kr_leading_combo(series, prev)),
+        name="한국 경기선행지수 · 코스피지수", unit="", decimals=1, delta_unit="p",
+        threshold=None, below_is=None, osc_ref=[100], freq="monthly",
+        source="국가데이터처 경기종합지수 (한국은행 ECOS) · KRX / Yahoo Finance",
+        source_url="https://ecos.bok.or.kr/",
+        kind="dual", price_label="코스피지수", price_unit="", price_decimals=0,
+        osc_legend="경기선행지수 (순환변동치)", price_legend="코스피지수",
+        osc_color="var(--ink)", osc_width=1.8, fixed_period_months=S.KR_LEADING_MONTHS,
+        legend_bottom=True,
+        note="선행지수 순환변동치. 100 위면 장기 추세보다 높은 수준, 아래면 낮은 수준입니다. 발표가 약 두 달 늦습니다.")
 
     # 코스피도 같은 모델·같은 목표 변동성으로 계산한다. 실제 CTA 는 자산 구분 없이 목표
     # 변동성으로 비중을 맞추므로, 변동성이 큰 코스피 값이 작게 나오는 것은 의도된 동작이다.

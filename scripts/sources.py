@@ -40,6 +40,11 @@ FRED_FALLBACKS = {
 #    본문이 비어 있고 PDF/HWP 첨부만 있는 달이 많아, 본문 → PDF 순으로 숫자를 찾는다.
 #    뉴스에 나오는 "O월 수출 OO% 증가"가 이 값이다.
 KR_EXPORTS_ECOS = ("901Y118", "T002")
+
+# 한국 경기선행지수: ECOS 901Y067(경기종합지수, 원자료 국가데이터처) 선행지수순환변동치 I16E.
+# 추세를 뺀 값이라 100 이 장기 추세선이다. 두 달쯤 늦게 나온다.
+KR_LEADING_ECOS = ("901Y067", "I16E")
+KR_LEADING_MONTHS = 120   # 화면에 보일 기간(개월)
 MOTIE_BOARD_URL = "https://www.motir.go.kr/kor/article/ATCL3f49a5a8c"
 
 FRED = {
@@ -405,7 +410,8 @@ LAYOUT = [
     ]),
     dict(group="국내 시장", keys=["kospi", "kosdaq", "kospi_fg_osc", "dip_kospi", "dip_kosdaq", "kospi_heat", "vkospi",
                                   "kospi_drawdown", "kosdaq_drawdown", "kospi_rsi", "kospi_cta",
-                                  "kospi_credit_combo", "kosdaq_credit_combo", "kr_sio", "kospi200_pcr", "kr_exports_yoy"]),
+                                  "kospi_credit_combo", "kosdaq_credit_combo", "kr_sio", "kospi200_pcr", "kr_exports_yoy",
+                                  "kr_leading_combo"]),
 ]
 
 # LAYOUT 에는 없지만(카드로 안 뜸) 그 그룹을 --group 으로 갱신할 때 같이 갱신해야 하는
