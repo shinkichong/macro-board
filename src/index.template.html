@@ -492,10 +492,12 @@ function dualChartSVG(oscPts, pricePts, opt){
   // 기준선(oscRef)이 있으면 그 값도 축 범위에 넣어 항상 보이게 한다.
   // oscRef 는 값 하나 또는 여러 개(예: RSI 30/70). oscRange 를 주면 축을 그 범위로 고정한다.
   const refs = opt.oscRef == null ? [] : [].concat(opt.oscRef);
+  // oscZones: 기준값을 넘은 구간만 선과 기준선 사이를 칠하고 이름을 붙인다(예: 1 위 과열, -1 아래 과매도).
+  const zones = opt.oscZones || [];
   // osc2: 왼쪽 축을 함께 쓰는 보조선(예: 유동성 카드의 IORB). 축 범위에도 넣는다.
   const osc2Pts = (opt.osc2 || []).filter(p => pos.has(p[0]));
   const osc2Color = opt.osc2Color || "#d97706";
-  const oVals = opt.oscRange ? [...opt.oscRange] : oscPts.map(p => p[1]).concat(refs, osc2Pts.map(p => p[1]));
+  const oVals = opt.oscRange ? [...opt.oscRange] : oscPts.map(p => p[1]).concat(refs, zones.map(z => z[0]), osc2Pts.map(p => p[1]));
   // 범례를 아래에 두는 카드는 선이 바닥에 닿아 범례와 겹치지 않게 아래로 여백을 둔다.
   if(opt.legendBottom){
     const lo = Math.min(...oVals), hi = Math.max(...oVals);
@@ -580,6 +582,22 @@ function dualChartSVG(oscPts, pricePts, opt){
             <text x="${VB2.l + 4}" y="${(+yy - 3).toFixed(1)}" font-size="7.5"
                   fill="var(--bad)">${fmt(ref, opt.decimals)}</text>`;
   }).join("");
+  const zoneMarks = zones.map(([v, name, side]) => {
+    const yy = yO(v), color = side === "hi" ? "var(--bad)" : "var(--good)";
+    const top = side === "hi" ? VB2.t : yy, h = side === "hi" ? yy - VB2.t : VB2.h - VB2.b - yy;
+    const ty = side === "hi" ? yy - 3 : yy + 10.5, label = `${name} ${fmt(v, Number.isInteger(v) ? 0 : 2)}`;
+    // 선과 기준선 사이를 닫은 면을 만들고, 기준선 너머 쪽만 보이게 잘라 넘은 구간만 칠한다.
+    const id = "z" + Math.random().toString(36).slice(2, 9);
+    const area = oscLine + `L${x(pos.get(oscPts[oscPts.length - 1][0])).toFixed(1)},${yy.toFixed(1)}L${x(pos.get(oscPts[0][0])).toFixed(1)},${yy.toFixed(1)}Z`;
+    return `<clipPath id="${id}"><rect x="${VB2.l}" y="${top.toFixed(1)}" width="${VB2.w - VB2.l - VB2.r}" height="${Math.max(0, h).toFixed(1)}"/></clipPath>
+            <path d="${area}" fill="${side === "hi" ? "var(--bad-soft)" : "var(--good-soft)"}" clip-path="url(#${id})"/>
+            <line x1="${VB2.l}" x2="${VB2.w - VB2.r}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}"
+                  stroke="${color}" stroke-width="1" stroke-dasharray="4 3"/>
+            <rect x="${(VB2.w - VB2.r - 7 - textW(label)).toFixed(1)}" y="${(ty - 8).toFixed(1)}" width="${(textW(label) + 6).toFixed(1)}" height="10.5"
+                  fill="var(--surface)" stroke="${color}" stroke-width=".6"/>
+            <text x="${VB2.w - VB2.r - 4}" y="${ty.toFixed(1)}" font-size="7.5" text-anchor="end"
+                  fill="${color}">${label}</text>`;
+  }).join("");
 
   // 위쪽 모서리에 선이 붙어 다니는 계열(예: 낙폭 0%)은 legendBottom 으로 아래 모서리에 둔다.
   const ly = opt.legendBottom ? VB2.h - VB2.b - 15 : VB2.t + 3;
@@ -599,7 +617,7 @@ function dualChartSVG(oscPts, pricePts, opt){
 
   return {
     markup:`<svg viewBox="0 0 ${VB2.w} ${VB2.h}" role="img" aria-label="${opt.label} 추이">
-      ${hGrid}${vGrid}
+      ${hGrid}${vGrid}${zoneMarks}
       <rect x="${VB2.l}" y="${VB2.t}" width="${VB2.w - VB2.l - VB2.r}" height="${VB2.h - VB2.t - VB2.b}"
             fill="none" stroke="var(--rule)" stroke-width="1"/>
       <path d="${priceLine}" fill="none" stroke="${priceColor}" stroke-width="1.4"
@@ -731,7 +749,7 @@ function card(key, s){
         osc2: s.osc2_data ? s.osc2_data.filter(p => p[0] >= pts[0][0]) : null,
         osc2Legend: s.osc2_legend, osc2Color: s.osc2_color, osc2Warn: s.osc2_warn,
         oscColor: s.osc_color, priceColor: s.price_color, oscWidth: s.osc_width,
-        legendBottom: s.legend_bottom, oscRef: s.osc_ref, oscRange: s.osc_range})
+        legendBottom: s.legend_bottom, oscRef: s.osc_ref, oscRange: s.osc_range, oscZones: s.osc_zones})
     : chartSVG(pts, {threshold:s.threshold, belowIs:s.below_is,
                      decimals:s.decimals, label:s.name,
                      ma: isPrice ? movingAverage(full, pts, 200) : null});
@@ -749,8 +767,8 @@ function card(key, s){
   el.innerHTML = `
     <div class="card-top"><h3>${s.name}${s.card_url ? ` <span class="ext" aria-hidden="true">↗</span>` : ""}</h3>${fxToggle}</div>
     <div class="readout">
-      <span class="now">${fmt(lastVal, s.decimals)}${s.unit}</span>
-      ${delta ? `<span class="delta" data-dir="${dir}">${delta}</span>` : ""}
+      ${s.no_value ? "" : `<span class="now">${fmt(lastVal, s.decimals)}${s.unit}</span>`}
+      ${delta && !s.no_value ? `<span class="delta" data-dir="${dir}">${delta}</span>` : ""}
       ${[].concat(word || []).map(w => `<span class="tag" title="${w}">${w}</span>`).join("")}
     </div>
     ${s.note ? `<p class="note"${s.note_detail ? ` title="${s.note_detail}"` : ""}>${s.note}</p>` : ""}
@@ -1101,6 +1119,22 @@ function openDipDialog(keys, active){
   if(!dlg.open) dlg.showModal();
 }
 
+/* ── 매매강도 표시 ─────────────────────────────────────────────
+   수집 데이터(0.0XX)는 그대로 두고 화면에서만 이름을 바꾸고 100을 곱한다.
+   1 위는 과열(빨강), -1 아래는 과매도(초록), 사이는 중립(회색). 큰 숫자와 증감은 보이지 않는다. */
+const OSC_ZONES = [[1, "과열", "hi"], [-1, "과매도", "lo"]];
+const OSC_KEYS = new Set(["spx_fg_osc", "ndx_fg_osc", "kospi_fg_osc"]);
+function oscView(s){
+  const k = 100, rn = t => t && t.replace(/Fear & Greed (오실레이터|Oscillator)/, "매매강도");
+  const data = s.data.map(([d, v]) => [d, v * k]);
+  const v = data[data.length - 1][1];
+  const z = OSC_ZONES.find(([z, , side]) => side === "hi" ? v > z : v < z);
+  return {...s, name: rn(s.name), osc_legend: rn(s.osc_legend), data, decimals: 2,
+    threshold: s.threshold == null ? s.threshold : s.threshold * k, last_value: v,
+    osc_zones: OSC_ZONES, no_value: true,
+    summary_tag: [z ? z[1] : "중립"], summary_state: z ? (z[2] === "hi" ? "bad" : "good") : "neutral"};
+}
+
 /* ── 렌더 ─────────────────────────────────────────────────────── */
 function render(){
   const d = STATE.data;
@@ -1122,7 +1156,7 @@ function render(){
     for(const key of grp.keys){
       const s = d.series[key];
       if(!s || !s.data || !s.data.length) continue;
-      grid.appendChild(card(key, s));
+      grid.appendChild(card(key, OSC_KEYS.has(key) ? oscView(s) : s));
     }
     sec.appendChild(grid);
     board.appendChild(sec);

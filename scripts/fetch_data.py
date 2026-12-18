@@ -2017,7 +2017,7 @@ def _dip_explain(market: str, cfg: dict, det: dict, vol_table: list, credit_tabl
             f"{det['vol']:.1f} ({det['vol_ratio']:.2f}배)" if v2 else f"{det['vol']:.1f}", raw["vix"], W["vix"]),
         row("RSI(14) 일 60% + 주 40%", f"일 {det['rsi_d']:.1f} / 주 {det['rsi_w']:.1f}", raw["rsi"], W["rsi"],
             sub=f"일 {rs['rsi_d']:.0f}점 · 주 {rs['rsi_w']:.0f}점"),
-        row("Fear & Greed" if senti_name == "F&G" else "코스피 F&G 오실레이터 1년 순위",
+        row("Fear & Greed" if senti_name == "F&G" else "코스피 매매강도 1년 순위",
             f"{det['senti']:.0f}", raw["fg"], W["fg"]),
         row("시장 폭 200일 60% + 50일 40%", f"200일 {det['b200']:.1%} / 50일 {det['b50']:.1%}",
             raw["breadth"], W["breadth"], sub=f"200일 {rs['b200']:.0f}점 · 50일 {rs['b50']:.0f}점"),
